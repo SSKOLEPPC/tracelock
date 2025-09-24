@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TraceLock — Fullscreen Image Tracer</title>
+  <style>
+    :root{--bg:#0f1720;--panel:#0b1220;--accent:#06b6d4;--muted:#9aa5b1}
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;background:var(--bg);color:#e6eef6}
+    .app{display:flex;flex-direction:column;height:100%}
+    header{display:flex;gap:12px;align-items:center;padding:12px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);box-shadow:0 1px 0 rgba(0,0,0,0.3)}
+    header h1{font-size:16px;margin:0}
+    .controls{display:flex;gap:8px;align-items:center;margin-left:auto}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);color:inherit;padding:8px 10px;border-radius:8px;cursor:pointer}
+    button.primary{background:var(--accent);color:#002; border:0}
+    input[type=range]{width:120px}
+    main{flex:1;display:grid;place-items:center;position:relative;overflow:hidden}
+    #viewer{position:relative;width:100%;height:100%;background:linear-gradient(90deg,#071022,#071022);display:flex;align-items:center;justify-content:center}
+    #img{max-width:100%;max-height:100%;transform-origin:center center;user-select:none;-webkit-user-drag:none}
+    .overlay-paper{position:absolute;inset:0;pointer-events:none}
+    .tools-panel{position:absolute;left:12px;bottom:12px;background:rgba(8,12,18,0.6);padding:10px;border-radius:10px;backdrop-filter:blur(6px);display:flex;gap:8px;align-items:center}
+    .small{font-size:13px;padding:6px 8px}
+    .locked-badge{position:absolute;right:12px;top:12px;background:rgba(0,0,0,0.6);padding:8px;border-radius:8px;font-weight:600}
+    .hint{font-size:12px;color:var(--muted)}
+    footer{padding:8px 12px;font-size:13px;color:var(--muted);background:linear-gradient(0deg,transparent,rgba(255,255,255,0.01));}
+    /* ensure fullscreen image covers */
+    .fit-centered{display:flex;align-items:center;justify-content:center}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>TraceLock — Fullscreen Image Tracer</h1>
+      <div class="controls">
+        <label style="display:flex;gap:8px;align-items:center"><input id="file" type="file" accept="image/*" style="display:none"><button id="btnOpen">Open Image</button></label>
+        <button id="btnLock" class="primary">Lock & Fullscreen</button>
+        <button id="btnUnlock" style="display:none">Unlock</button>
+        <button id="btnDownload">Download Image</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="viewer">
+        <div id="imgWrap" class="fit-centered" style="position:relative">
+          <img id="img" draggable="false" alt="Drop or open an image" />
+          <div class="overlay-paper" id="paperOverlay"></div>
+        </div>
+        <div class="tools-panel" id="tools">
+          <div class="hint">Opacity</div>
+          <input id="opacity" type="range" min="0" max="100" value="60">
+          <div class="hint">Scale</div>
+          <input id="scale" type="range" min="10" max="300" value="100">
+          <button id="flip" class="small">Flip</button>
+          <button id="rotate" class="small">Rotate 90°</button>
+          <button id="reset" class="small">Reset</button>
+        </div>
+        <div class="locked-badge" id="lockedBadge" style="display:none">🔒 Locked — press Esc or Unlock</div>
+      </div>
+    </main>
+
+    <footer>
+      Tip: After opening an image, click <strong>Lock & Fullscreen</strong>. On mobile, allow the page to go fullscreen and then place paper on the screen. When locked, touches are suppressed inside the page to prevent accidental gestures. Press <strong>Esc</strong> or the Unlock button to return.
+    </footer>
+  </div>
+
+  <script>
+    const fileEl = document.getElementById('file');
+    const btnOpen = document.getElementById('btnOpen');
+    const btnLock = document.getElementById('btnLock');
+    const btnUnlock = document.getElementById('btnUnlock');
+    const img = document.getElementById('img');
+    const opacity = document.getElementById('opacity');
+    const scale = document.getElementById('scale');
+    const flip = document.getElementById('flip');
+    const rotate = document.getElementById('rotate');
+    const reset = document.getElementById('reset');
+    const paperOverlay = document.getElementById('paperOverlay');
+    const lockedBadge = document.getElementById('lockedBadge');
+    const btnDownload = document.getElementById('btnDownload');
+
+    let currentRotation = 0;
+    let flipped = false;
+
+    btnOpen.addEventListener('click', ()=> fileEl.click());
+    fileEl.addEventListener('change', handleFile);
+
+    function handleFile(e){
+      const f = e.target.files && e.target.files[0];
+      if(!f) return;
+      const url = URL.createObjectURL(f);
+      loadImage(url);
+    }
+
+    function loadImage(src){
+      img.src = src;
+      img.style.opacity = opacity.value/100;
+      img.style.transform = `scale(${scale.value/100}) rotate(0deg)`;
+      currentRotation = 0; flipped = false;
+    }
+
+    // drag & drop
+    document.addEventListener('dragover', e=>{e.preventDefault();});
+    document.addEventListener('drop', e=>{e.preventDefault(); const f = e.dataTransfer.files && e.dataTransfer.files[0]; if(f && f.type.startsWith('image/')){ loadImage(URL.createObjectURL(f)); }});
+
+    opacity.addEventListener('input', ()=>{ img.style.opacity = opacity.value/100 });
+    scale.addEventListener('input', ()=>{ img.style.transform = `scale(${scale.value/100}) rotate(${currentRotation}deg)`; if(flipped) img.style.transform += ' scaleX(-1)'; });
+
+    flip.addEventListener('click', ()=>{ flipped = !flipped; applyTransforms(); });
+    rotate.addEventListener('click', ()=>{ currentRotation = (currentRotation + 90) % 360; applyTransforms(); });
+    reset.addEventListener('click', ()=>{ opacity.value=60; scale.value=100; currentRotation=0; flipped=false; applyTransforms(); img.style.opacity=0.6; });
+
+    function applyTransforms(){
+      let t = `scale(${scale.value/100}) rotate(${currentRotation}deg)`;
+      if(flipped) t += ' scaleX(-1)';
+      img.style.transform = t;
+    }
+
+    // Locking: request fullscreen and suppress pointer/touch events inside the page
+    let locked = false;
+    btnLock.addEventListener('click', async ()=>{
+      // need a user gesture for fullscreen
+      try{
+        await requestFullScreen(document.documentElement);
+      }catch(e){ /* ignore */ }
+      enterLockMode();
+    });
+    btnUnlock.addEventListener('click', exitLockMode);
+
+    async function requestFullScreen(el){
+      if(document.fullscreenElement) return;
+      if(el.requestFullscreen) await el.requestFullscreen();
+      else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else if(el.msRequestFullscreen) el.msRequestFullscreen();
+    }
+
+    function enterLockMode(){
+      if(!img.src) { alert('Open an image first.'); return; }
+      locked = true;
+      lockedBadge.style.display = 'block';
+      btnLock.style.display = 'none';
+      btnUnlock.style.display = 'inline-block';
+      // add transparent overlay to catch touches and prevent gestures from reaching other apps
+      addBlockers();
+      // optionally dim page chrome
+      document.body.style.touchAction = 'none';
+      // hide controls to reduce accidental presses
+      document.querySelector('header').style.opacity = 0.12;
+      document.querySelector('footer').style.opacity = 0.12;
+    }
+
+    function exitLockMode(){
+      locked = false;
+      lockedBadge.style.display = 'none';
+      btnLock.style.display = 'inline-block';
+      btnUnlock.style.display = 'none';
+      removeBlockers();
+      document.body.style.touchAction = '';
+      document.querySelector('header').style.opacity = 1;
+      document.querySelector('footer').style.opacity = 1;
+      // exit fullscreen if present
+      if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    }
+
+    // Add event listeners that prevent default for pointer/touch events while locked
+    function addBlockers(){
+      // prevent pointer events from doing anything inside the document
+      window.addEventListener('touchstart', preventAll, {passive:false});
+      window.addEventListener('touchmove', preventAll, {passive:false});
+      window.addEventListener('touchend', preventAll, {passive:false});
+      window.addEventListener('pointerdown', preventAll, {passive:false});
+      window.addEventListener('pointermove', preventAll, {passive:false});
+      window.addEventListener('pointerup', preventAll, {passive:false});
+      window.addEventListener('contextmenu', preventAll, {passive:false});
+    }
+    function removeBlockers(){
+      window.removeEventListener('touchstart', preventAll);
+      window.removeEventListener('touchmove', preventAll);
+      window.removeEventListener('touchend', preventAll);
+      window.removeEventListener('pointerdown', preventAll);
+      window.removeEventListener('pointermove', preventAll);
+      window.removeEventListener('pointerup', preventAll);
+      window.removeEventListener('contextmenu', preventAll);
+    }
+    function preventAll(e){ if(locked){ e.preventDefault(); e.stopPropagation(); }}
+
+    // ESC to unlock
+    document.addEventListener('keydown', e=>{ if(e.key === 'Escape' && locked) exitLockMode(); if(e.key==='l' || e.key==='L') { locked? exitLockMode(): enterLockMode(); } if(e.key==='+') scale.value=Math.min(300, parseInt(scale.value)+10), applyTransforms(); if(e.key==='-') scale.value=Math.max(10, parseInt(scale.value)-10), applyTransforms(); if(e.key==='o' || e.key==='O') opacity.value=Math.max(0,Math.min(100,parseInt(opacity.value)-10)), img.style.opacity=opacity.value/100; });
+
+    // Download the transformed image as PNG (draw on canvas with current transforms and download)
+    btnDownload.addEventListener('click', ()=>{
+      if(!img.src) return alert('Open an image first.');
+      const canvas = document.createElement('canvas');
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      // apply rotation and flipping
+      // translate to center
+      ctx.translate(w/2, h/2);
+      ctx.rotate(currentRotation * Math.PI/180);
+      const sx = flipped ? -1 : 1;
+      ctx.scale(sx,1);
+      ctx.scale(scale.value/100, scale.value/100);
+      ctx.globalAlpha = parseFloat(opacity.value)/100;
+      ctx.drawImage(img, -w/2, -h/2, w, h);
+      ctx.restore();
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = 'traced-image.png';
+      a.click();
+    });
+
+    // small UX: if user taps the image while unlocked, hide UI temporarily
+    let uiHidden = false;
+    img.addEventListener('click', ()=>{
+      if(locked) return;
+      uiHidden = !uiHidden;
+      document.querySelector('header').style.display = uiHidden ? 'none' : 'flex';
+      document.querySelector('footer').style.display = uiHidden ? 'none' : 'flex';
+      document.getElementById('tools').style.display = uiHidden ? 'none' : 'flex';
+    });
+
+    // load a default demo image (optional)
+    // img.src = '';
+
+    // Prevent accidental navigation via gestures on some mobile browsers
+    history.pushState(null, null, location.href);
+    window.addEventListener('popstate', function(event) { history.pushState(null, null, location.href); if(locked) { /* keep locked */ } });
+
+    // safety: if user closes or reloads while locked, try to unlock
+    window.addEventListener('beforeunload', function(e){ if(locked){ exitLockMode(); }});
+  </script>
+</body>
+</html>
